@@ -1,0 +1,11 @@
+{
+  "__version__": "1.0.6",
+  "screen": {
+    "designResolution": {
+      "fitWidth": true,
+      "height": 720,
+      "fitHeight": true,
+      "width": 1280
+    }
+  }
+}

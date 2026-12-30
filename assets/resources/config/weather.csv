@@ -1,0 +1,25 @@
+id,name,weather,atmosphere,flags,effect
+sunny,晴天,clear,,,河滩开放 · 林道干燥
+rain,暴雨,rain,,,河水上涨 · 林道减速
+cold,寒潮,ice,,,渡口结冰 · 林道恢复
+fog,浓雾,clear,fog,,炮台射程缩短 25%
+wind,大风,clear,wind,,车速随风向和坡度变化
+rain-wind,暴雨 + 大风,rain,wind,,风向影响涨水 · 林道泥泞
+cold-wind,寒潮 + 大风,ice,wind,,渡口结冰 · 风向影响车速
+cold-fog,寒潮 + 浓雾,ice,fog,,渡口结冰 · 炮台射程缩短
+drizzle,小雨,clear,drizzle,,林道湿滑 · 渡口开放
+overcast,阴天,clear,overcast,,光线变暗 · 道路正常
+hail,冰雹,clear,hail,,敌车减速 20% · 渡口开放
+rain-fog,暴雨 + 浓雾,rain,fog,,雨雾加深 · 炮台射程缩短 30%
+rain-hail,暴雨 + 冰雹,rain,hail,,冰雹逐渐融化 · 减速从 20% 降至 5%
+cold-hail,寒潮 + 冰雹,ice,hail,,渡口结冰 · 冰雹减速增强到 28%
+cold-overcast,寒潮 + 阴天,ice,overcast,,渡口结冰 · 光线变暗
+wind-fog,大风 + 浓雾,clear,wind,windFog,浓雾逐渐吹散 · 炮台射程恢复
+desert-clear,晴朗,clear,,,两处岔路均可通行
+heat,高温,clear,heat,,重型车辆减速 · 松沙路更难通行
+sandstorm,沙尘暴,clear,dust,storm,射程缩短 35% · 风积沙逐渐堵住低地沙道
+dry-wind,干热大风,clear,wind,,顺逆风改变车速 · 风纹随方向移动
+dust,浮尘,clear,dust,,能见度降低 · 炮台射程缩短 15%
+rain-mist,山雾细雨,clear,drizzle,drizzleFog,林道湿滑 · 山雾使炮台射程缩短 20%
+heat-dust,热浪浮尘,clear,dust,heatDust,炮台射程缩短 15% · 高温拖慢松沙路与重型车
+hot-storm,热浪沙尘暴,clear,dust,storm|heatDust,沙尘逐渐封路 · 射程与车速同时下降
