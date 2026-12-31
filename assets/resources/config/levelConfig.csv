@@ -1,3 +1,9 @@
 level,name,towers,enemies,weather,openingWeather,weatherChance,baseHp
-1,山林,cannon|rapid|heavy|ranger,scout|tracked|alpine|amphibious|snow|forester,sunny|rain|cold|fog|wind|rain-wind|cold-wind|cold-fog|drizzle|overcast|hail|rain-fog|rain-hail|cold-hail|cold-overcast|wind-fog|rain-mist,sunny,0.9,12
-2,沙漠,rapid|cannon|heavy|dune,scout|tracked|alpine|amphibious|snow|dune-runner,desert-clear|heat|sandstorm|dry-wind|dust|heat-dust|hot-storm,desert-clear,0.9,12
+1,山林,cannon|rapid|heavy|ranger|sniper|arc|frost,scout|tracked|alpine|amphibious|raider|forester|marshal,sunny|rain|cold|fog|wind|rain-wind|cold-wind|cold-fog|drizzle|overcast|hail|rain-fog|rain-hail|cold-hail|cold-overcast|wind-fog|rain-mist,sunny,0.9,12
+2,沙漠,rapid|cannon|heavy|dune|missile|scatter|radar|sniper,scout|dune-runner|tracked|alpine|jet|bulwark|scorpion,desert-clear|heat|sandstorm|dry-wind|dust|heat-dust|hot-storm,desert-clear,0.9,12
+3,废都,cannon|rapid|heavy|scatter|arc|pulse,tracked|scout|amphibious|medic|bulwark|breach,rain|drizzle|rain-fog|overcast|rain-wind,sunny,1,12
+4,雪岭,cannon|heavy|ranger|flame|frost|sniper|missile,alpine|snow|scout|plow|glacier,cold|cold-wind|cold-fog|cold-hail|cold-overcast,sunny,1,12
+5,兵工城,cannon|rapid|heavy|flame|scatter|rail|pulse,tracked|scout|alpine|bulwark|medic|forge,overcast|wind|rain-wind|hail|wind-fog,sunny,1,12
+6,发射场,cannon|heavy|rapid|sniper|radar|missile|arc|rail,scout|tracked|amphibious|jammer|jet|oracle,fog|wind|wind-fog|rain-mist|rain-wind,sunny,1,12
+7,边境大坝,cannon|heavy|rapid|naval|frost|arc|radar|pulse,scout|tracked|amphibious|skiff|leviathan,rain|rain-wind|rain-hail|rain-fog|drizzle,sunny,1,12
+8,山林夜战,cannon|rapid|heavy|ranger|arc|frost|rail|radar|missile,scout|tracked|forester|jammer|raider|spectre|overmind,rain|cold-wind|rain-hail|cold-fog|wind-fog|overcast,sunny,1,12

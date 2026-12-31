@@ -4,7 +4,8 @@ export type Terrain = 'road' | 'ford' | 'forest' | 'mud' | 'highland' | 'ice' | 
 type EnemyWeather = 'clear' | 'rain' | 'ice' | 'fog' | 'wind' | 'storm' | 'heat';
 export type EnemyId = string;
 export type TowerId = string;
-export type CsvTable = 'enemies' | 'towers' | 'waves' | 'shop' | 'economy' | 'levelConfig' | 'weather';
+export type CsvTable = 'enemies' | 'towers' | 'waves' | 'shop' | 'economy' | 'levelConfig' | 'weather' | 'scores';
+interface ScoreTier { readonly minHp: number; readonly score: number; readonly grade: string }
 export const defaultShopLevel = 1;
 export interface LevelConfig {
     readonly level: number;
@@ -95,18 +96,42 @@ function enemyProfile(row: Row) {
         const column = key === 'ice' ? 'cold' : key;
         if (row[column]) weather[key] = number(row, column, .01);
     }
-    return Object.freeze({ ...appearance(row), hp: number(row, 'hp', 1, true),
+    const tile = row.tile ? number(row, 'tile', 0, true) : undefined;
+    if (tile !== undefined && tile > 15) throw new Error('敌车图集越界 ' + row.id);
+    return Object.freeze({ ...appearance(row), tile, ability: row.ability, boss: row.boss === 'true',
+        brief: row.brief, hp: number(row, 'hp', 1, true),
         speed: number(row, 'speed', .01), attack: number(row, 'attack', 0, true),
         amphibious: amphibious === 'true', terrain: Object.freeze(terrain), weather: Object.freeze(weather) });
 }
 
+const attacks = {
+    sniper: '优先狙击高血量车',
+    flame: '扇形灼烧 · 持续2秒',
+    scatter: '扇形散射 · 近距增伤',
+    missile: '齐射 · 锁定3辆',
+    rail: '直线贯穿 · 逐辆增伤',
+    radar: '穿雾标记 · 增伤35%',
+    naval: '两栖双伤 · 强拆桥',
+    pulse: '环形震停 · 0.55秒',
+    single: '单发点射',
+    rapid: '高速连射',
+    blast: '半径 55 溅射 50%',
+    split: '双目标 · 副伤害60%',
+    pierce: '贯穿 · 副伤害60%',
+    chain: '最多4辆 · 每跳减25%',
+    frost: '群体减速40% · 1.6秒',
+};
+export type Attack = keyof typeof attacks;
+
 function towerProfile(row: Row) {
     const refundRate = number(row, 'refundRate');
     if (refundRate > 1) throw new Error('refundRate 应在 0～1 之间');
+    const attack = required(row, 'attack') as Attack;
+    if (!Object.prototype.hasOwnProperty.call(attacks, attack)) throw new Error('未知攻击类型 ' + attack);
     const pivotX = number(row, 'pivotX');
     if (pivotX > 1) throw new Error('pivotX 应在 0～1 之间');
     return Object.freeze({ ...appearance(row),
-        damage: number(row, 'damage', 0, true), range: number(row, 'range', .01),
+        attack, description: attacks[attack], damage: number(row, 'damage', 0, true), range: number(row, 'range', .01),
         interval: number(row, 'interval', .01), bridgeDamage: number(row, 'bridgeDamage', 0, true),
         mountainDamage: number(row, 'mountainDamage', 0, true), refundRate, sprite: required(row, 'sprite'), pivotX });
 }
@@ -131,6 +156,7 @@ export class CsvManager {
     private waves = new Map<number, readonly (readonly WaveSpawn[])[]>();
     private waveGroups = new Map<number, readonly (readonly WaveGroup[])[]>();
     private shop = new Map<number, readonly ShopItem[]>();
+    private scores: ScoreTier[] = [];
     private levels = new Map<number, LevelConfig>();
     private openingWeather = new Map<number, WeatherEvent>();
     private weather = new Map<number, readonly WeatherEvent[]>();
@@ -148,6 +174,11 @@ export class CsvManager {
     }
     getShop(level = defaultShopLevel) { return this.shop.get(level) || []; }
     getLevel(level: number) { return this.levels.get(level); }
+    getScore(hp: number): ScoreTier {
+        const tier = this.scores.find(row => hp >= row.minHp);
+        if (!tier) throw new Error('scores.csv 无匹配血量 ' + hp);
+        return tier;
+    }
     getOpeningWeather(level: number) { return this.openingWeather.get(level); }
     getWeatherPool(level: number) { return this.weather.get(level) || []; }
     getEnemy(id: EnemyId) {
@@ -190,9 +221,16 @@ export class CsvManager {
             try { return parseCsv(await read(table)); }
             catch (error) { throw new Error(`${table}.csv：${error.message}`); }
         };
-        const [enemyRows, towerRows, waveRows, shopRows, economyRows, levelRows, weatherRows] = await Promise.all([
-            rows('enemies'), rows('towers'), rows('waves'), rows('shop'), rows('economy'), rows('levelConfig'), rows('weather'),
+        const [enemyRows, towerRows, waveRows, shopRows, economyRows, levelRows, weatherRows, scoreRows] = await Promise.all([
+            rows('enemies'), rows('towers'), rows('waves'), rows('shop'), rows('economy'), rows('levelConfig'), rows('weather'), rows('scores'),
         ]);
+        const scores = scoreRows.map(row => Object.freeze({
+            minHp: number(row, 'minHp', 1, true),
+            score: number(row, 'score', 0, true),
+            grade: required(row, 'grade'),
+        })).sort((a, b) => b.minHp - a.minHp);
+        if (scores[scores.length - 1].minHp !== 1) throw new Error('scores.csv 缺少最低血量 1 的评分');
+        if (scores.some((row, i) => row.minHp === scores[i - 1]?.minHp)) throw new Error('scores.csv 最低血量重复');
         const enemies = indexById(enemyRows, enemyProfile);
         const towers = indexById(towerRows, towerProfile);
         const definitions = indexById<WeatherEvent>(weatherRows, row => {
@@ -301,8 +339,17 @@ export class CsvManager {
             }
             return Object.freeze(spawns);
         })] as const));
+        const assigned = new Set<string>();
         for (const level of levels.keys()) {
             if (!waves.has(level)) throw new Error(`waves.csv 第 ${level} 关缺少波次`);
+            const schedule = waves.get(level)!;
+            const bosses = levels.get(level)!.enemies.filter(id => enemies.get(id)!.boss);
+            if (bosses.length !== 1 || assigned.has(bosses[0])) throw new Error('关卡需要独立首领 ' + level);
+            assigned.add(bosses[0]);
+            schedule.forEach((wave, i) => {
+                const count = wave.filter(unit => unit.enemy === bosses[0]).length;
+                if (count !== (i === schedule.length - 1 ? 1 : 0)) throw new Error('仅末波可出场一位首领 ' + level);
+            });
         }
         this.enemies = enemies;
         this.towers = towers;
@@ -310,6 +357,7 @@ export class CsvManager {
         this.waveGroups = waveGroups;
         this.shop = shop;
         this.openingWeather = openingWeather;
+        this.scores = scores;
         this.levels = levels;
         this.weather = weather;
         this.economy = economy;

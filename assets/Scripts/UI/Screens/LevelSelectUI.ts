@@ -1,14 +1,14 @@
+import { loadSheet } from '../../Resources/CampaignArt';
+import { campaign as levels } from '../../Config/Campaign';
 import { LevelIntel } from './LevelIntel';
 import { _decorator, Color, EventTouch, Graphics, instantiate, Label, Mask, Node, UIOpacity, Sprite, SpriteFrame, UITransform, Vec3 } from 'cc';
 import { UIBase } from '../Core/UIBase';
 import { uiPart } from '../Core/PrefabUI';
 import { ResourceManager } from '../../Resources/ResourceManager';
+import { GameAudio } from '../../Resources/GameAudio';
 import { CsvManager } from '../../Config/CsvManager';
 
 const { ccclass } = _decorator;
-export const forestLevel = { id: 1, name: '山林', description: '山道、浅滩与林道汇向河谷基地' };
-export const desertLevel = { id: 2, name: '沙漠', description: '穿越西南沙沟与北侧岩脊' };
-const levels = [forestLevel, desertLevel];
 const cardPitch = 280;
 const panelPitch = 656;
 const arrowX = 301;
@@ -22,6 +22,8 @@ export const battleScreenId = 'battle-screen';
 export class LevelSelectUI extends UIBase {
     private backdrop!: Graphics;
     private canEnter = false;
+    private fronts: SpriteFrame[] = [];
+    private front!: Sprite;
     private forestOpacity!: UIOpacity;
     private pages: { card: Node; panel: Node; labels: Label[]; intel: LevelIntel }[] = [];
     private get intel() { return this.pages[this.index].intel; }
@@ -34,8 +36,8 @@ export class LevelSelectUI extends UIBase {
     private arrowFlash = 0;
     private arrowPressed = 0;
 
-    initialize(onSelect: (level: number) => void, initialLevel = 1) {
-        this.index = initialLevel === 2 ? 1 : 0;
+    initialize(onSelect: (level: number) => void, onHome: (id: number) => void, initialLevel = 1) {
+        this.index = levels.findIndex(m => m.id === initialLevel);
         for (const terrain of ['terrain-clear', 'desert']) {
             const background = new Node('Level selection landscape');
             if (terrain === 'terrain-clear') this.forestOpacity = background.addComponent(UIOpacity);
@@ -49,6 +51,18 @@ export class LevelSelectUI extends UIBase {
                 .then(frame => { if (sprite.isValid) sprite.spriteFrame = frame; })
                 .catch(error => console.error(error));
         }
+        const region = this.layer(this.node, 'Campaign terrain');
+        region.setSiblingIndex(2);
+        region.getComponent(UITransform)!.setContentSize(1280, 720);
+        this.front = region.addComponent(Sprite);
+        this.front.sizeMode = Sprite.SizeMode.CUSTOM;
+        void loadSheet('fronts').then(frames => {
+            if (!this.isValid) return;
+            this.fronts = frames;
+            if (this.isOpen) this.paint();
+        }).catch(error => console.error(error));
+        uiPart(this.node, 'Title', Label).string = '开盒之日';
+        uiPart(this.node, 'Subtitle', Label).string = '‹  返回第一季';
         this.backdrop = uiPart(this.node, 'Backdrop', Graphics);
         const slot = this.viewport('Cards', 301, 262, 356, 276);
         const info = this.viewport('Intel', 880, 360, 724, 644);
@@ -57,17 +71,17 @@ export class LevelSelectUI extends UIBase {
             const card = this.layer(slot, level.name);
             const panel = this.layer(info, level.name);
             const g = card.addComponent(Graphics);
-            this.box(g, 128, 130, 346, 264, i ? '#bb9667' : '#718970', 15);
-            this.box(g, 130, 132, 342, 260, i ? '#513925' : '#213d32', 13);
-            this.box(g, 149, 138, 304, 40, i ? '#c9a77c' : '#c4deaa', 8);
+            this.box(g, 128, 130, 346, 264, level.id === 2 ? '#bb9667' : '#718970', 15);
+            this.box(g, 130, 132, 342, 260, level.id === 2 ? '#513925' : '#213d32', 13);
+            this.box(g, 149, 138, 304, 40, level.id === 2 ? '#c9a77c' : '#c4deaa', 8);
             const labels = templates.map(template => {
                 const node = i ? instantiate(template) : template;
                 node.setParent(card);
                 return node.getComponent(Label)!;
             });
-            labels[0].string = `第 ${level.id} 关`;
+            labels[0].string = `第 ${i + 1} 关`;
             labels[1].string = level.name;
-            labels[2].string = level.description;
+            labels[2].string = level.title;
             return { card, panel, labels, intel: new LevelIntel(panel) };
         });
         this.node.on(Node.EventType.TOUCH_START, this.beginSwipe, this);
@@ -75,12 +89,14 @@ export class LevelSelectUI extends UIBase {
         this.node.on(Node.EventType.TOUCH_CANCEL, this.cancelSwipe, this);
         this.attach(levelSelectId, (x, y) => {
             if (!this.finishSwipe(x, y)) return;
+            if (x >= 100 && x <= 505 && y >= 476) { GameAudio.ui('click', .28); onHome(levels[this.index].id); return; }
             if (x >= 520) { this.intel.tap(x, y); return; }
             if (Math.abs(x - arrowX) <= arrowWidth / 2 + 13) {
                 if (Math.abs(y - arrowY.previous) <= arrowHeight / 2 + 9) { this.pressArrow(-1); return; }
                 if (Math.abs(y - arrowY.next) <= arrowHeight / 2 + 9) { this.pressArrow(1); return; }
             }
             if (!this.canEnter || x < 128 || x > 474 || y < 130 || y > 394) return;
+            GameAudio.ui('latch', .3);
             onSelect(levels[this.index].id);
         });
     }
@@ -101,6 +117,13 @@ export class LevelSelectUI extends UIBase {
         return node;
     }
 
+    focus(id: number) {
+        this.index = levels.findIndex(m => m.id === id);
+        this.offset = 0;
+        this.motion = undefined;
+        this.paint();
+    }
+
     protected onOpened() {
         this.close(battleScreenId);
         this.swipeStart = undefined;
@@ -110,15 +133,14 @@ export class LevelSelectUI extends UIBase {
         this.paint();
     }
 
-    render(ready: boolean, canResume: boolean, detail: string, desertDetail: string, activeLevel: number) {
+    render(ready: boolean, canResume: boolean, detail: (id: number) => string, activeLevel: number) {
         if (!this.isOpen) return;
         this.canEnter = ready;
-        this.pages.forEach(({ labels, intel }, i) => {
+        this.pages.forEach(({ labels }, i) => {
             const level = levels[i];
             labels[1].string = CsvManager.instance.getLevel(level.id)?.name ?? level.name;
-            labels[3].string = i ? desertDetail : detail;
+            labels[3].string = detail(level.id);
             labels[4].string = !ready ? '等待配置' : canResume && level.id === activeLevel ? '继续防守' : '进入关卡';
-            if (ready) intel.show(level.id);
         });
         this.paint();
     }
@@ -213,6 +235,7 @@ export class LevelSelectUI extends UIBase {
     private settle(page: number) {
         const from = this.index * cardPitch + this.offset;
         const to = this.clampPosition(page * cardPitch);
+        if (from !== to) GameAudio.ui('click', .26);
         if (from === to) {
             this.index = to / cardPitch;
             this.offset = 0;
@@ -237,12 +260,18 @@ export class LevelSelectUI extends UIBase {
         g.clear();
         const position = this.index * cardPitch + this.offset;
         const progress = this.clampPosition(position) / cardPitch;
-        const blend = progress * progress * (3 - 2 * progress);
+        const tile = levels[Math.round(progress)].terrain;
+        this.front.spriteFrame = tile === undefined ? null : this.fronts[tile] ?? null;
+        const sand = Math.max(0, 1 - Math.abs(progress - levels.findIndex(m => m.id === 2)));
+        const blend = sand * sand * (3 - 2 * sand);
         this.forestOpacity.opacity = Math.round(255 * (1 - blend));
         this.box(g, 0, 0, 1280, 720, Color.lerp(new Color(), new Color('#07171055'), new Color('#291a1055'), blend).toHEX('#rrggbbaa'));
         this.box(g, 92, 40, 418, 640, Color.lerp(new Color(), new Color('#0b2119d9'), new Color('#31251bd9'), blend).toHEX('#rrggbbaa'), 20);
         this.pages.forEach(({card, panel}, i) => {
             const dy = position - i * cardPitch;
+            card.active = panel.active = Math.abs(progress - i) < 1.1;
+            if (!card.active) return;
+            if (this.canEnter) this.pages[i].intel.show(levels[i].id);
             card.setPosition(339, 98 + dy);
             panel.setPosition(-240, (progress - i) * panelPitch);
         });
@@ -253,7 +282,7 @@ export class LevelSelectUI extends UIBase {
     private drawArrow(direction: -1 | 1, y: number, progress: number) {
         const g = this.backdrop;
         const pressed = this.arrowFlash > 0 && this.arrowPressed === direction;
-        const strength = direction < 0 ? progress : 1 - progress;
+        const strength = Math.min(1, direction < 0 ? progress : levels.length - 1 - progress);
         const tint = direction < 0 ? '#d5b282' : '#b6d6a4';
         this.box(g, arrowX - arrowWidth / 2, y - arrowHeight / 2, arrowWidth, arrowHeight,
             pressed ? '#ffe3a0' : Color.lerp(new Color(), new Color('#ffffff20'), new Color(tint), strength).toHEX('#rrggbbaa'), 16);

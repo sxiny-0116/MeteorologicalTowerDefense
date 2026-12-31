@@ -1,14 +1,19 @@
+import { enemyArt } from '../../Resources/EnemyArt';
+import { towerArt } from '../../Resources/TowerArt';
 import { Color, Graphics, Label, Node, Sprite, SpriteFrame, UITransform } from 'cc';
 import { CsvManager } from '../../Config/CsvManager';
+import { GameAudio } from '../../Resources/GameAudio';
 import type { WeatherEvent } from '../../Gameplay/DefenseGame';
-import { ResourceManager } from '../../Resources/ResourceManager';
 import { weatherGlyph } from './WeatherGlyph';
 
 const csv = CsvManager.instance;
 interface Entry {
     name: string;
     info: string[];
-    path?: string;
+    enemy?: string;
+    boss?: boolean;
+    turret?: string;
+    tint?: string;
     weather?: WeatherEvent;
 }
 interface Tile extends Entry { x: number; y: number; width: number; height: number }
@@ -44,8 +49,9 @@ function icon(parent: Node, g: Graphics, entry: Entry, x: number, y: number, siz
         return;
     }
     const sprite = child(parent, entry.name, x, y).addComponent(Sprite);
+    if (entry.tint) sprite.color = new Color(entry.tint);
     sprite.sizeMode = Sprite.SizeMode.CUSTOM;
-    void ResourceManager.instance.loadAsset(entry.path!, SpriteFrame).then(frame => {
+    void (entry.turret ? towerArt(entry.turret) : enemyArt(entry.enemy!)).then(frame => {
         if (!sprite.isValid) return;
         const { width, height } = frame.rect;
         const scale = size / Math.max(width, height);
@@ -69,10 +75,10 @@ function enemyEntry(id: string, level: number): Entry {
         if (csv.getWaveGroups(w, level).some(group => group.enemy === id)) waves.push(w);
     }
     return {
-        name: e.name, path: 'art/enemies/enemy-' + id + '/spriteFrame',
+        name: (e.boss ? 'BOSS · ' : '') + e.name, enemy: id, boss: e.boss,
         info: [
             `基础生命 ${e.hp}     速度 ${e.speed}     基地伤害 ${e.attack}` + (e.amphibious ? '     可涉水' : ''),
-            modifiers.join('   ') || '本关地形无额外速度修正',
+            e.brief || modifiers.join('   ') || '本关地形无额外速度修正',
             waves.length ? '出现波次    ' + waves.join(' / ') : '本关暂未编入波次',
         ],
     };
@@ -101,9 +107,10 @@ export class LevelIntel {
             ['可用炮台', csv.getShop(level).map(item => {
                 const t = csv.getTower(item.tower);
                 return {
-                    name: t.name, path: 'art/towers/' + t.sprite + '/spriteFrame',
+                    tint: t.attack === 'frost' ? t.color : undefined,
+                    name: t.name, turret: t.sprite,
                     info: [
-                        `购买 ${item.price} 金     回收 ${csv.getTowerRefund(t.id, level)} 金`,
+                        `购买 ${item.price} 金   回收 ${csv.getTowerRefund(t.id, level)} 金    ${t.description}`,
                         `伤害 ${t.damage}     射程 ${t.range}     攻击间隔 ${t.interval} 秒`,
                         `对桥伤害 ${t.bridgeDamage}` + (sand ? '' : `     对山体伤害 ${t.mountainDamage}`),
                     ],
@@ -135,7 +142,7 @@ export class LevelIntel {
                 const width = step - 9;
                 const tile = { ...entry, x, y: cy, width, height };
                 this.tiles.push(tile);
-                box(g, x-width/2, cy-height/2, width, height, sand ? '#554234' : '#2a4541');
+                box(g, x-width/2, cy-height/2, width, height, entry.boss ? '#813b30' : sand ? '#554234' : '#2a4541');
                 const size = row !== 2 ? 68 : singleWeatherRow ? 70 : 52;
                 icon(root, g, tile, x, cy, Math.min(size, width - 8));
             });
@@ -145,7 +152,7 @@ export class LevelIntel {
 
     tap(x: number, y: number) {
         const tile = this.tiles.find(t => Math.abs(t.x-x) <= t.width/2 && Math.abs(t.y-y) <= t.height/2);
-        if (tile) this.select(tile);
+        if (tile) { GameAudio.ui('click', .22); this.select(tile); }
     }
 
     private select(tile: Tile) {

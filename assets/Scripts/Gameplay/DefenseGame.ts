@@ -1,4 +1,4 @@
-import { CsvManager, EnemyId, Terrain, TowerId } from '../Config/CsvManager';
+import { Attack, CsvManager, EnemyId, Terrain, TowerId } from '../Config/CsvManager';
 
 const csv = CsvManager.instance;
 
@@ -31,8 +31,8 @@ export const bulletinSeconds = 2.75;
 export const weatherClearingSeconds = 5;
 export const wavePreparationSeconds = 5;
 export const points: Point[] = [
-    [55, 340], [164, 340], [298, 180], [680, 180],
-    [315, 455], [670, 455], [812, 340], [920, 340],
+    [55, 340], [148, 340], [298, 180], [680, 180],
+    [315, 455], [670, 455], [828, 340], [920, 340],
 ];
 export const roads = [
     { from: 0, to: 1 },
@@ -44,8 +44,11 @@ export const roads = [
     points[road.to][0] - points[road.from][0], points[road.to][1] - points[road.from][1],
 ) }));
 
-export const pads: Point[] = [[193, 401], [308, 271], [610, 403], [640, 269],
-    [771, 412], [322, 127], [587, 231], [231, 436], [821, 436], [350, 400]];
+// Follow the convoy west to east: fork, flanking roads, bridgeheads, final approach.
+export const pads: Point[] = [
+    [130, 285], [211, 449], [207, 211], [292, 283], [330, 399],
+    [595, 240], [640, 393], [697, 279], [790, 445], [849, 285],
+];
 export const mountainIntegrity = 54;
 export interface Mountain {
     name: string;
@@ -77,38 +80,39 @@ const desertBypasses = [[1], [2, 3, 4]];
 const desertBends: readonly Point[][] = [
     [[114, 451], [116, 399], [141, 379]],
     [[203, 389], [249, 465], [309, 460], [346, 418], [355, 351]],
-    [[165, 318], [132, 276], [149, 237]],
+    [[183, 317], [132, 276], [149, 237]],
     [[224, 217], [271, 165], [316, 167]],
-    [[395, 210], [377, 266]],
+    [[383, 222], [377, 266]],
     [[585, 401], [606, 476], [643, 508]],
-    [[738, 493], [782, 432], [766, 366], [809, 326]],
-    [[576, 328], [549, 254], [588, 185], [649, 158], [719, 179], [748, 247]],
+    [[738, 493], [782, 432], [766, 366], [779, 308]],
+    [[603, 348], [549, 254], [588, 185], [649, 158], [719, 179], [748, 247]],
     [[836, 258], [849, 218]],
-    [[445, 299], [487, 316], [510, 376]],
+    [[445, 299], [487, 316], [513, 361]],
 ];
 const forestBends: readonly Point[][] = [
-    [[94, 335], [127, 343]],
-    [[227, 334], [305, 347], [358, 340], [414, 340], [527, 340], [594, 340], [670, 332], [742, 346]],
-    [[195, 297], [235, 263], [271, 215]],
+    [[94, 335], [127, 340]],
+    [[227, 340], [305, 347], [358, 340], [414, 340], [527, 340], [594, 340], [670, 332], [742, 340]],
+    [[200, 303], [235, 263], [268, 208]],
     [[337, 174], [386, 180], [497, 180], [552, 187], [612, 176]],
-    [[710, 209], [753, 270], [785, 307]],
-    [[198, 377], [240, 397], [277, 440]],
+    [[715, 205], [753, 270], [773, 301]],
+    [[201, 370], [240, 397], [277, 435]],
     [[352, 460], [391, 455], [470, 455], [562, 455], [607, 455], [637, 450]],
-    [[707, 427], [740, 410], [780, 366]],
-    [[853, 345], [885, 337]],
+    [[713, 433], [740, 410], [772, 370]],
+    [[853, 340], [885, 337]],
 ];
 interface RoadSection { a: Point; b: Point; start: number; length: number }
 type Road = (typeof roads)[number] & { trail?: Point[]; sections?: RoadSection[] };
 
 function roundedTrail(control: Point[]): Point[] {
     const trail: Point[] = [control[0]];
+    const steps = 11;
     for (let i = 1; i < control.length - 1; i++) {
         const a = control[i - 1], b = control[i], c = control[i + 1];
         const start: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
         const end: Point = [(b[0] + c[0]) / 2, (b[1] + c[1]) / 2];
-        for (let j = 0; j <= 7; j++) {
+        for (let j = 0; j <= steps; j++) {
             if (i > 1 && j === 0) continue;
-            const t = j / 7, u = 1 - t;
+            const t = j / steps, u = 1 - t;
             trail.push([u * u * start[0] + 2 * u * t * b[0] + t * t * end[0],
                 u * u * start[1] + 2 * u * t * b[1] + t * t * end[1]]);
         }
@@ -116,28 +120,71 @@ function roundedTrail(control: Point[]): Point[] {
     return [...trail, control[control.length - 1]];
 }
 
-function curvedRoads(waypoints: Point[], bends: readonly Point[][], links: { from: number; to: number }[] = roads): Road[] {
+// Each junction has one travel direction shared by all entering and leaving roads.
+// Short tangent handles keep the existing waypoints, bridge decks and fork decisions.
+const forestTangents: Point[] = [
+    [1, 0], [1, 0], [1, -.54], [1, .5], [1, .48], [1, -.48], [1, 0], [1, 0],
+];
+const desertTangents: Point[] = [
+    [1, -.38], [1, -.32], [1, -.49], [1, .86], [1, .2],
+    [1, -.09], [1, -.8], [1, -.3], [1, .12],
+];
+
+function curvedRoads(waypoints: Point[], bends: readonly Point[][], tangents: Point[],
+    links: { from: number; to: number }[] = roads): Road[] {
+    const handle = (node: number, neighbor: Point, direction: number): Point => {
+        const [x, y] = waypoints[node], [dx, dy] = tangents[node];
+        const reach = Math.min(23, Math.hypot(neighbor[0] - x, neighbor[1] - y) * .46);
+        const k = direction * reach / Math.hypot(dx, dy);
+        return [x + k * dx, y + k * dy];
+    };
     return links.map(({ from, to }, index) => {
-    const trail = roundedTrail([waypoints[from], ...bends[index], waypoints[to]]);
-    let length = 0;
-    const sections = trail.slice(1).map((b, i) => {
-        const a = trail[i];
-        const section = { a, b, start: length, length: Math.hypot(b[0] - a[0], b[1] - a[1]) };
-        length += section.length;
-        return section;
-    });
-    return { from, to, length, trail, sections };
+        const turns = bends[index];
+        const trail = roundedTrail([waypoints[from], handle(from, turns[0], 1),
+            ...turns, handle(to, turns[turns.length - 1], -1), waypoints[to]]);
+        let length = 0;
+        const sections = trail.slice(1).map((b, i) => {
+            const a = trail[i];
+            const section = { a, b, start: length, length: Math.hypot(b[0] - a[0], b[1] - a[1]) };
+            length += section.length;
+            return section;
+        });
+        return { from, to, length, trail, sections };
     });
 }
-const desertRoads = curvedRoads(desertPoints, desertBends, desertLinks);
-const forestRoads = curvedRoads(points, forestBends);
+const desertRoads = curvedRoads(desertPoints, desertBends, desertTangents, desertLinks);
+const forestRoads = curvedRoads(points, forestBends, forestTangents);
+// Preserve the river crossings, but approach them via each district's own ramps.
+const flanks: Record<number, [Point[], Point[], Point[], Point[]]> = {
+    3: [[[194,337],[201,178],[265,178]], [[748,180],[785,336]], [[230,340],[255,452]], [[755,455],[768,344]]],
+    4: [[[198,311],[222,179],[267,158]], [[726,207],[778,236],[751,318]], [[196,399],[283,396],[286,449]], [[709,403],[805,427]]],
+    5: [[[254,335],[266,202]], [[707,204],[718,332]], [[202,344],[205,471],[271,469]], [[727,466],[749,366]]],
+    6: [[[178,318],[244,276],[211,201],[261,168]], [[740,178],[753,279],[812,307]], [[236,383],[287,466]], [[708,385],[777,390]]],
+    7: [[[200,292],[268,304],[248,208]], [[707,217],[790,221],[755,309]], [[192,379],[218,462]], [[743,444],[805,352]]],
+};
+const relocations: Record<number, Record<number, Point>> = {
+    3: { 1: [203,453], 2: [155,195], 8: [802,449] },
+    4: { 2: [167,199], 8: [794,469] },
+    5: { 1: [163,469], 3: [312,287], 7: [761,259] },
+    6: { 2: [167,203] },
+    7: { 1: [179,477], 3: [312,283], 8: [798,453] },
+};
+const regionalPads: Record<number, Point[]> = {};
+const regionalRoads: Record<number, Road[]> = {};
+for (const id of Object.keys(flanks).map(Number)) {
+    regionalPads[id] = pads.map((p, i) => relocations[id][i] ?? p);
+    const bends = forestBends.slice();
+    [2, 4, 5, 7].forEach((edge, i) => bends[edge] = flanks[id][i]);
+    regionalRoads[id] = curvedRoads(points, bends, forestTangents);
+}
 const fordX = 473;
 const fordSegment = forestRoads[1].sections!.find(segment => segment.b[0] >= fordX)!;
 const fordProgress = fordSegment.start
     + fordSegment.length * (fordX - fordSegment.a[0]) / (fordSegment.b[0] - fordSegment.a[0]);
 const desertPads: Point[] = [
-    [215, 328], [268, 401], [109, 198], [414, 377], [464, 248],
-    [535, 441], [675, 445], [713, 333], [626, 232], [805, 202],
+    [169, 440], [230, 309], [285, 232], [286, 390],
+    [419, 369], [474, 242], [537, 443],
+    [681, 444], [638, 237], [704, 332], [809, 177],
 ];
 
 const exit = points.length - 1;
@@ -182,9 +229,30 @@ interface Enemy extends RoadPosition {
     maxHp: number;
     bridge?: EnemyBridge;
     travel: number;
+    chill: number;
+    burn?: number;
+    exposed?: number;
+    stun?: number;
+    age?: number;
+    shield?: number;
+    armored?: boolean;
+    dashing?: boolean;
+    repaired?: number;
+    dodged?: number;
+    hitsTaken?: number;
+    enraged?: boolean;
 }
-interface Tower { id: TowerId; pad: number; cooldown: number }
-interface Shot { from: Point; to: Point; life: number }
+interface Tower { id: TowerId; pad: number; cooldown: number; jam?: number; chilled?: boolean }
+export interface Shot {
+    from: Point;
+    to: Point;
+    attack: Attack;
+    hits: Point[];
+    range: number;
+    radius: number;
+    life: number;
+    duration: number;
+}
 interface FloodImpact { at: Point; life: number; gust?: boolean }
 interface Roadblock { road: number; start: number; end: number }
 
@@ -238,8 +306,8 @@ export function position(enemy: RoadPosition & { bridge?: EnemyBridge; travel?: 
 export class DefenseGame {
     get desert() { return this.levelId === 2; }
     get points() { return this.desert ? desertPoints : points; }
-    get roads(): Road[] { return this.desert ? desertRoads : forestRoads; }
-    get pads() { return this.desert ? desertPads : pads; }
+    get roads(): Road[] { return this.desert ? desertRoads : regionalRoads[this.levelId] ?? forestRoads; }
+    get pads() { return this.desert ? desertPads : regionalPads[this.levelId] ?? pads; }
     get waveCount() { return csv.getWaveCount(this.levelId); }
     get shop() { return csv.getShop(this.levelId); }
     get towerIds() { return csv.getLevel(this.levelId)?.towers ?? []; }
@@ -279,8 +347,10 @@ export class DefenseGame {
     private scheduledWeather?: { event: WeatherEvent; at: number; openingRoute: number[] };
     towerRange(id: TowerId) {
         const atmosphere = this.currentWeather.atmosphere;
+        const tower = csv.getTower(id);
+        if (tower.attack === 'radar') return tower.range;
         const dustPenalty = this.currentWeather.storm ? .35 : atmosphere === 'dust' ? .15 : 0;
-        return csv.getTower(id).range * (1 - this.fogDensity * .25 - dustPenalty * this.weatherStrength);
+        return tower.range * (1 - this.fogDensity * .25 - dustPenalty * this.weatherStrength);
     }
     private enemySpeed(id: EnemyId, road?: number) {
         const profile = csv.getEnemy(id);
@@ -326,6 +396,21 @@ export class DefenseGame {
     private stock = new Map<TowerId, number>();
     base: number;
     elapsed = 0;
+    // The final upload window consists of six 60-second combat intervals.
+    get remainingDefense() {
+        if (this.levelId !== 8) return undefined;
+        return Math.max(0, Math.ceil(60 * (this.waveCount - Math.max(0, this.wave - 1)) - this.elapsed - 1e-6));
+    }
+
+    offline(id: TowerId) {
+        return this.levelId === 8 && (this.remainingDefense ?? 360) <= 180 && (id === 'arc' || id === 'frost');
+    }
+
+    get disconnectedPad() {
+        const wave = this.wave + (this.state === 'ready' ? 1 : 0);
+        if (this.levelId !== 7 || wave < 2) return -1;
+        return (wave * 3) % this.pads.length;
+    }
     preparationRemaining?: number;
     state: 'ready' | 'running' | 'won' | 'lost' = 'ready';
     enemies: Enemy[] = [];
@@ -333,6 +418,12 @@ export class DefenseGame {
     shots: Shot[] = [];
     floodImpacts: FloodImpact[] = [];
     private spawned = 0;
+    get boss() { return this.enemies.find(e => e.hp > 0 && csv.getEnemy(e.id).boss); }
+    get bossId() { return csv.getLevel(this.levelId)?.enemies.find(id => csv.getEnemy(id).boss); }
+    private bossEntered = false;
+    get bossPending() {
+        return this.wave === this.waveCount && this.state === 'running' && !this.bossEntered;
+    }
 
     constructor(private readonly random: () => number = Math.random, readonly levelId = 1) {
         this.base = csv.getLevel(this.levelId)?.baseHp ?? 12;
@@ -485,6 +576,7 @@ export class DefenseGame {
         this.shots = this.shots.filter(shot => (shot.life -= dt) > 0);
         this.floodImpacts = this.floodImpacts.filter(impact => (impact.life -= dt) > 0);
         this.bridgeImpacts = this.bridgeImpacts.filter(impact => (impact.life -= dt) > 0);
+        if (this.state === 'lost' || this.state === 'won') return;
         if (!this.bulletin || this.clearingWeather) this.weatherAge += dt;
         if (this.clearingElapsed !== undefined) {
             this.clearingElapsed += dt;
@@ -500,7 +592,7 @@ export class DefenseGame {
         if (this.desert && !this.bulletin) this.updateSandDrift(dt);
         if (this.state === 'ready') {
             if (shopping) return;
-            this.fireTowers(dt);
+            if (this.levelId !== 8) this.fireTowers(dt);
             if (this.preparationRemaining !== undefined) {
                 this.preparationRemaining -= dt;
                 if (this.preparationRemaining <= 1e-6) this.start();
@@ -540,10 +632,14 @@ export class DefenseGame {
         while (this.spawned < wave.length && wave[this.spawned].at <= this.elapsed) {
             const openingRoute = this.spawned === 0 ? this.scheduledWeather?.openingRoute : undefined;
             const { enemy: id, healthMultiplier } = wave[this.spawned++];
-            const hp = Math.max(1, Math.round(csv.getEnemy(id).hp * healthMultiplier));
+            const profile = csv.getEnemy(id);
+            const hp = Math.max(1, Math.round(profile.hp * healthMultiplier));
+            if (profile.boss) this.bossEntered = true;
+            const riverRoute = profile.ability === 'skiff' || profile.ability === 'leviathan';
             this.enemies.push({
-                id, openingRoute, road: this.chooseRoad(0), progress: 0, hp, maxHp: hp,
-                travel: 0,
+                id, openingRoute: riverRoute ? [0, 1, 8] : openingRoute,
+                road: this.chooseRoad(0), progress: 0, hp, maxHp: hp,
+                travel: 0, chill: 0,
             });
         }
 
@@ -558,6 +654,7 @@ export class DefenseGame {
                 continue;
             }
         }
+        this.updateConvoy(dt);
         this.enemies = this.enemies.filter(enemy => this.moveEnemy(enemy, dt));
 
         this.fireTowers(dt);
@@ -572,8 +669,9 @@ export class DefenseGame {
 
         if (this.base === 0) {
             this.state = 'lost';
-        } else if (this.spawned === wave.length && this.enemies.length === 0
-            && (this.weather !== 'rain' || this.flood === 1 || this.clearingWeather)) {
+        } else if (this.levelId === 8 ? this.elapsed >= 60 - 1e-6 && !this.boss && !this.bossPending :
+            this.spawned === wave.length && this.enemies.length === 0
+            && (this.wave === this.waveCount || this.weather !== 'rain' || this.flood === 1 || this.clearingWeather)) {
             this.state = this.wave === this.waveCount ? 'won' : 'ready';
             this.coins += csv.getEconomy().waveCoins;
             if (this.state === 'ready' && this.currentWeather !== this.openingWeather && !this.clearingWeather) {
@@ -602,9 +700,62 @@ export class DefenseGame {
         }
     }
 
+    private updateConvoy(dt: number) {
+        for (const tower of this.towers) {
+            tower.jam = Math.max(0, (tower.jam ?? 0) - dt);
+            tower.chilled = false;
+        }
+        const boss = this.boss;
+        const guard = boss && csv.getEnemy(boss.id).ability === 'marshal' ? this.position(boss) : undefined;
+        for (const e of this.enemies) {
+            const skill = csv.getEnemy(e.id).ability;
+            const age = e.age ?? 0;
+            e.age = age + dt;
+            e.armored = !!guard && e !== boss && inRange(guard, this.position(e), 105);
+            if (e.dodged) e.dodged = Math.max(0, e.dodged - dt);
+            if (e.repaired) e.repaired = Math.max(0, e.repaired - dt);
+            if (!skill) continue;
+            const tick = (period: number) => Math.floor(age / period) < Math.floor(e.age! / period);
+            if (skill === 'jet' || skill === 'scorpion') {
+                e.dashing = skill === 'jet' ? e.age % 4 >= 3 : e.age % 5 >= 3.5;
+            }
+            if (skill === 'medic' && tick(3)) {
+                const center = this.position(e);
+                for (const ally of this.enemies) {
+                    if (ally === e || ally.hp <= 0 || ally.hp >= ally.maxHp || !inRange(center, this.position(ally), 92)) continue;
+                    ally.hp = Math.min(ally.maxHp, ally.hp + 10);
+                    ally.repaired = .55;
+                }
+            }
+            if (skill === 'forge' && !e.burn && e.hp < e.maxHp) {
+                e.hp = Math.min(e.maxHp, e.hp + 12 * dt);
+                e.repaired = .15;
+            }
+            if (skill === 'glacier' || skill === 'oracle' && tick(4)) {
+                const [x, y] = this.position(e);
+                let nearest: Tower | undefined;
+                let distance = Infinity;
+                for (const tower of this.towers) {
+                    const [tx, ty] = this.pads[tower.pad];
+                    const gap = Math.hypot(tx - x, ty - y);
+                    if (skill === 'glacier' && gap <= 120) tower.chilled = true;
+                    if (gap < distance) { distance = gap; nearest = tower; }
+                }
+                if (skill === 'oracle' && nearest) nearest.jam = 1.6;
+            }
+            if ((skill === 'breach' || skill === 'overmind') && !e.enraged && e.hp <= e.maxHp / 2) {
+                e.enraged = true;
+                e.shield = skill === 'breach' ? 180 : 125;
+                e.age = 0;
+            } else if (skill === 'overmind' && e.enraged && tick(5)) e.shield = 125;
+        }
+    }
+
     private fireTowers(dt: number) {
         for (const tower of this.towers) {
-            tower.cooldown -= dt;
+            if (this.offline(tower.id) || tower.pad === this.disconnectedPad) continue;
+            if (tower.jam) continue;
+            tower.cooldown -= tower.chilled ? dt * .6 : dt;
             if (tower.cooldown > 0) continue;
             const from = this.pads[tower.pad];
             const profile = csv.getTower(tower.id);
@@ -616,22 +767,162 @@ export class DefenseGame {
             if (mountain) {
                 tower.cooldown = profile.interval;
                 mountain.health = Math.max(0, mountain.health - profile.mountainDamage);
-                this.shots.push({ from, to: mountain.target, life: 0.10 });
+                this.recordShot(tower, mountain.target);
                 if (!mountain.health) mountain.marked = false;
                 continue;
             }
 
-            const enemy = this.enemies.find(candidate => {
-                if (candidate.hp <= 0) return false;
-                return inRange(from, this.position(candidate), range);
-            });
+            let enemy: Enemy | undefined;
+            for (const target of this.enemies) {
+                if (target.hp <= 0 || !inRange(from, this.position(target), range)) continue;
+                if (profile.attack === 'sniper') {
+                    if (!enemy || target.hp > enemy.hp) enemy = target;
+                } else if (profile.attack === 'naval') {
+                    if (!enemy) enemy = target;
+                    if (csv.getEnemy(target.id).amphibious) { enemy = target; break; }
+                } else if (profile.attack === 'radar') {
+                    if (!enemy || (target.exposed ?? 0) < (enemy.exposed ?? 0)) enemy = target;
+                    if (!enemy.exposed) break;
+                } else { enemy = target; break; }
+            }
             if (!enemy) continue;
-            tower.cooldown = profile.interval;
-            enemy.hp -= profile.damage;
-            this.shots.push({ from, to: this.position(enemy), life: 0.10 });
-            if (profile.damage > 0) this.coins += csv.getEconomy().hitCoins;
-            if (enemy.hp <= 0) this.coins += csv.getEconomy().killCoins;
+            tower.cooldown = profile.interval * (this.levelId === 5 && tower.id === 'cannon' ? .7 : 1);
+            this.attackVehicles(tower, enemy, range);
         }
+    }
+
+    private recordShot(tower: Tower, to: Point, hits = [to], radius = 0) {
+        const { attack } = csv.getTower(tower.id);
+        const duration = attack === 'pulse' || attack === 'missile' || attack === 'frost' ? .44 : attack === 'blast' ? .34 : attack === 'rapid' ? .14 : .22;
+        this.shots.push({ from: this.pads[tower.pad], to, attack, hits, radius, range: this.towerRange(tower.id), life: duration, duration });
+    }
+
+    private attackVehicles(tower: Tower, primary: Enemy, range: number) {
+        const { attack, damage } = csv.getTower(tower.id);
+        const from = this.pads[tower.pad];
+        const aim = this.position(primary);
+        const economy = csv.getEconomy();
+        const hits: Point[] = [];
+        const hit = (enemy: Enemy, point: Point, multiplier = 1) => {
+            hits.push(point);
+            const skill = csv.getEnemy(enemy.id).ability;
+            if (skill === 'spectre') {
+                enemy.hitsTaken = (enemy.hitsTaken ?? 0) + 1;
+                if (!enemy.exposed && attack !== 'radar' && enemy.hitsTaken % 4 === 0) {
+                    enemy.dodged = .3;
+                    return;
+                }
+            }
+            if (enemy.armored) multiplier *= .7;
+            if (skill === 'jammer' && !enemy.exposed && attack !== 'radar' && !inRange(from, point, 110)) multiplier *= .6;
+            if (skill === 'leviathan' && enemy.road === riverCrossing.road) {
+                const [start, end] = riverBounds(this.flood);
+                if (enemy.progress > start && enemy.progress < end && this.weather !== 'ice') multiplier *= .6;
+            }
+            let amount = Math.max(1, Math.round(damage * multiplier * (enemy.exposed ? 1.35 : 1)) - (skill === 'bulwark' ? 4 : 0));
+            if (enemy.shield) {
+                const absorbed = Math.min(amount, enemy.shield);
+                enemy.shield -= absorbed;
+                amount -= absorbed;
+            }
+            enemy.hp -= amount;
+            if (enemy.hp <= 0) this.coins += economy.killCoins;
+            return true;
+        };
+        // One hit bonus per volley, even when several vehicles are destroyed.
+        if (damage > 0) this.coins += economy.hitCoins;
+        if (attack === 'rail') {
+            const dx = aim[0] - from[0], dy = aim[1] - from[1];
+            const length = Math.hypot(dx, dy) || 1;
+            const end: Point = [from[0] + dx * range / length, from[1] + dy * range / length];
+            const targets = [];
+            for (const enemy of this.enemies) {
+                if (enemy.hp <= 0) continue;
+                const point = this.position(enemy);
+                const { distance, along } = project(point, from, end);
+                if (distance <= 12 && inRange(from, point, range)) targets.push({ enemy, point, along });
+            }
+            targets.sort((a, b) => a.along - b.along);
+            targets.forEach(({ enemy, point }, i) => hit(enemy, point, 1 + .25 * Math.min(4, i)));
+            this.recordShot(tower, end, hits);
+            return;
+        }
+        if (attack === 'flame' || attack === 'scatter' || attack === 'pulse' || attack === 'missile') {
+            const dx = aim[0] - from[0], dy = aim[1] - from[1];
+            const length = Math.hypot(dx, dy);
+            const apply = (target: Enemy, point: Point) => {
+                if (hit(target, point, attack === 'scatter' && inRange(from, point, 70) ? 2 : 1)) {
+                    if (attack === 'pulse') target.stun = .55;
+                    if (attack === 'flame') target.burn = 2;
+                }
+            };
+            apply(primary, aim);
+            for (const target of this.enemies) {
+                if (target === primary || target.hp <= 0) continue;
+                const point = this.position(target);
+                if (!inRange(from, point, range)) continue;
+                if (attack === 'flame' || attack === 'scatter') {
+                    const x = point[0] - from[0], y = point[1] - from[1];
+                    const threshold = attack === 'flame' ? .91 : .8;
+                    if (x * dx + y * dy < threshold * length * Math.hypot(x, y)) continue;
+                }
+                apply(target, point);
+                if (attack === 'missile' && hits.length === 3) break;
+            }
+            this.recordShot(tower, aim, hits, attack === 'pulse' ? range : 0);
+            return;
+        }
+        const connected = hit(primary, aim, attack === 'naval' && csv.getEnemy(primary.id).amphibious ? 2 : 1);
+        if (attack === 'radar') primary.exposed = 3;
+        let end = aim;
+        let radius = 0;
+        if (attack === 'chain') {
+            const struck = new Set([primary]);
+            let last = aim;
+            while (struck.size < 4) {
+                let nearest: Enemy | undefined;
+                let distance = 76;
+                for (const enemy of this.enemies) {
+                    if (enemy.hp <= 0 || struck.has(enemy)) continue;
+                    const point = this.position(enemy);
+                    const gap = Math.hypot(point[0] - last[0], point[1] - last[1]);
+                    if (gap <= distance) {
+                        nearest = enemy;
+                        distance = gap;
+                    }
+                }
+                if (!nearest) break;
+                last = this.position(nearest);
+                hit(nearest, last, Math.pow(.75, struck.size));
+                struck.add(nearest);
+            }
+        } else if (attack === 'pierce' || attack === 'frost' || attack === 'blast' || attack === 'split') {
+            if (attack === 'pierce') {
+                const dx = aim[0] - from[0], dy = aim[1] - from[1];
+                const scale = range / (Math.hypot(dx, dy) || 1);
+                end = [from[0] + dx * scale, from[1] + dy * scale];
+            } else if (attack === 'frost') {
+                if (connected && csv.getEnemy(primary.id).ability !== 'plow') primary.chill = 1.6;
+                radius = range;
+            } else if (attack === 'blast') radius = 55;
+            for (const enemy of this.enemies) {
+                if (enemy === primary || enemy.hp <= 0) continue;
+                const point = this.position(enemy);
+                if (attack === 'blast') {
+                    if (inRange(aim, point, radius)) hit(enemy, point, .5);
+                } else if (inRange(from, point, range)) {
+                    if (attack === 'split') {
+                        hit(enemy, point, .6);
+                        break;
+                    }
+                    if (attack === 'pierce' && project(point, from, end).distance <= 13) hit(enemy, point, .6);
+                    if (attack === 'frost') {
+                        if (hit(enemy, point) && csv.getEnemy(enemy.id).ability !== 'plow') enemy.chill = 1.6;
+                    }
+                }
+            }
+        }
+        this.recordShot(tower, end, hits, radius);
     }
 
     private fireAtBridge(tower: Tower, from: Point) {
@@ -641,7 +932,7 @@ export class DefenseGame {
             const to = bridgeTarget(from, bridge, this.towerRange(tower.id));
             if (!to) continue;
             tower.cooldown = profile.interval;
-            this.shots.push({ from, to, life: 0.10 });
+            this.recordShot(tower, to);
             bridge.health = Math.max(0, bridge.health - profile.bridgeDamage);
             if (!bridge.health) this.destroyBridge(bridge);
             return true;
@@ -776,6 +1067,21 @@ export class DefenseGame {
     }
 
     private moveEnemy(enemy: Enemy, dt: number): boolean {
+        if (enemy.exposed) enemy.exposed = Math.max(0, enemy.exposed - dt);
+        if (enemy.burn) {
+            enemy.hp -= 12 * Math.min(dt, enemy.burn);
+            enemy.burn = Math.max(0, enemy.burn - dt);
+            if (enemy.hp <= 1e-6) {
+                this.coins += csv.getEconomy().killCoins;
+                return false;
+            }
+        }
+        const stopped = Math.min(enemy.stun ?? 0, dt);
+        if (stopped) enemy.stun = Math.max(0, (enemy.stun ?? 0) - dt);
+        const chilledTime = Math.min(enemy.chill, dt);
+        enemy.chill -= chilledTime;
+        dt -= stopped + Math.max(0, chilledTime - stopped) * .4;
+        if (dt <= 0) return true;
         const profile = csv.getEnemy(enemy.id);
         const road = this.roads[enemy.road];
         const crossing = !this.desert && enemy.road === riverCrossing.road;
@@ -823,7 +1129,11 @@ export class DefenseGame {
             : profile.terrain[terrain] ?? 1;
         const hotSand = terrain === 'sand' && (this.currentWeather.atmosphere === 'heat' || this.currentWeather.heatDust)
             ? 1 - .15 * this.weatherStrength : 1;
-        let nextProgress = enemy.progress + this.enemySpeed(enemy.id, enemy.road) * factor * hotSand * dt;
+        const downhill = this.levelId === 4 && enemy.road === 7 && this.weather === 'ice';
+        const floodedUnderpass = this.levelId === 3 && this.weather === 'rain' && enemy.road === 3;
+        const boost = enemy.dashing ? 1.8 : enemy.enraged && profile.ability === 'overmind' ? 1.4 : 1;
+        const speed = boost * (downhill ? 1.45 : floodedUnderpass ? .6 : 1);
+        let nextProgress = enemy.progress + this.enemySpeed(enemy.id, enemy.road) * factor * hotSand * speed * dt;
         if (this.bridges.length && (crossing || highRoads.indexOf(enemy.road) >= 0
             || this.sandBlock?.road === enemy.road)) {
             // Queue on the approach instead of stacking several sprites on the builder.
